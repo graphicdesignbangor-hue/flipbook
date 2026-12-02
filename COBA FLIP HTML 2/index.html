@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flipbook Reader Lokal</title>
+  <script src="pdf.min.js"></script>
+  <script src="page-flip.browser.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #1e272e;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: white;
+      overflow: hidden;
+    }
+    #drop-zone {
+      width: 90%;
+      max-width: 500px;
+      padding: 50px 30px;
+      border: 2px dashed #485460;
+      border-radius: 16px;
+      background-color: #2f3640;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+    #drop-zone:hover, #drop-zone.dragover {
+      border-color: #00a8ff;
+      background-color: #353b48;
+      transform: scale(1.02);
+    }
+    #drop-zone h2 { margin: 0 0 10px 0; font-size: 22px; }
+    #drop-zone p { margin: 0 0 20px 0; color: #dcdde1; font-size: 14px; }
+    .btn-upload {
+      background-color: #00a8ff;
+      color: white;
+      padding: 12px 28px;
+      border-radius: 8px;
+      font-weight: 600;
+      display: inline-block;
+      font-size: 15px;
+    }
+    #loading {
+      display: none;
+      font-size: 16px;
+      background: rgba(0,0,0,0.6);
+      padding: 15px 25px;
+      border-radius: 8px;
+    }
+    #viewer {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      height: 100vh;
+      padding: 15px 0;
+    }
+    #book { box-shadow: 0 15px 40px rgba(0, 0, 0, 0.6); }
+    .page { background-color: white; display: flex; justify-content: center; align-items: center; overflow: hidden; }
+    .page canvas { width: 100%; height: 100%; object-fit: contain; }
+    #toolbar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      background: rgba(15, 23, 30, 0.85);
+      padding: 8px 18px;
+      border-radius: 30px;
+    }
+    button {
+      background: #353b48;
+      color: white;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    button:hover { background: #00a8ff; }
+  </style>
+</head>
+<body>
+
+  <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+    <h2>📄 Upload atau Tarik PDF ke Sini</h2>
+    <p>Bebas nama file apa saja, langsung berubah menjadi flipbook</p>
+    <div class="btn-upload">Pilih File PDF</div>
+    <input type="file" id="file-input" accept="application/pdf" style="display: none;">
+  </div>
+
+  <div id="loading">Memproses PDF...</div>
+
+  <div id="viewer">
+    <div style="flex:1; display:flex; align-items:center; justify-content:center;">
+      <div id="book"></div>
+    </div>
+    <div id="toolbar">
+      <button onclick="flipBook && flipBook.flipPrev()">◀ Prev</button>
+      <span id="page-info" style="font-size: 14px;">1 / 1</span>
+      <button onclick="flipBook && flipBook.flipNext()">Next ▶</button>
+      <button onclick="location.reload()" style="background:#e84118;">Ganti PDF</button>
+    </div>
+  </div>
+
+  <script>
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const loading = document.getElementById('loading');
+    const viewer = document.getElementById('viewer');
+    const book = document.getElementById('book');
+    const pageInfo = document.getElementById('page-info');
+    let flipBook = null;
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files[0]) buatFlipbook(e.target.files[0]);
+    });
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      const file = e.dataTransfer.files[0];
+      if (file && file.type === 'application/pdf') {
+        buatFlipbook(file);
+      } else {
+        alert('Harap masukkan file PDF!');
+      }
+    });
+
+    async function buatFlipbook(file) {
+      if (!window.pdfjsLib) {
+        alert('ERROR: File pdf.min.js tidak terbaca! Pastikan namanya persis pdf.min.js');
+        return;
+      }
+      if (!window.St) {
+        alert('ERROR: File page-flip.browser.min.js tidak terbaca! Pastikan namanya persis page-flip.browser.min.js');
+        return;
+      }
+
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+
+      dropZone.style.display = 'none';
+      loading.style.display = 'block';
+
+      try {
+        const fileURL = URL.createObjectURL(file);
+        const pdf = await pdfjsLib.getDocument(fileURL).promise;
+        const total = pdf.numPages;
+
+        let lebar = 400;
+        let tinggi = 560;
+
+        for (let i = 1; i <= total; i++) {
+          loading.innerText = `Menyiapkan halaman ${i} dari ${total}...`;
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: 1.5 });
+
+          if (i === 1) {
+            const rasio = viewport.height / viewport.width;
+            tinggi = Math.floor(window.innerHeight * 0.80);
+            lebar = Math.floor(tinggi / rasio);
+          }
+
+          const div = document.createElement('div');
+          div.className = 'page';
+          const canvas = document.createElement('canvas');
+          canvas.height = viewport.height;
+          canvas.width = viewport.width;
+
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          div.appendChild(canvas);
+          book.appendChild(div);
+        }
+
+        loading.style.display = 'none';
+        viewer.style.display = 'flex';
+
+        flipBook = new St.PageFlip(book, {
+          width: lebar,
+          height: tinggi,
+          size: 'fixed',
+          showCover: true,
+          usePortrait: window.innerWidth < 768
+        });
+
+        flipBook.loadFromHTML(document.querySelectorAll('.page'));
+        pageInfo.innerText = `1 / ${total}`;
+
+        flipBook.on('flip', (e) => {
+          pageInfo.innerText = `${e.data + 1} / ${total}`;
+        });
+
+      } catch (err) {
+        loading.innerText = 'Gagal memproses PDF: ' + err.message;
+      }
+    }
+  </script>
+
+</body>
+</html>
